@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Haval OBD</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; font-family:-apple-system,system-ui,sans-serif; background:#0b0f14; color:#e8eef5; padding:16px; }
+  h1 { font-size:18px; font-weight:600; margin:0 0 12px; color:#8fa3b8; }
+  button { font-size:18px; padding:14px 18px; border-radius:12px; border:0; background:#2f6fd0; color:#fff; width:100%; margin-bottom:8px; }
+  button.secondary { background:#26303c; font-size:15px; padding:10px; }
+  button:disabled { opacity:.5; }
+  #status { margin:8px 0 16px; color:#8fa3b8; font-size:14px; min-height:20px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .card { background:#151c25; border-radius:16px; padding:16px; }
+  .card.wide { grid-column:1 / -1; }
+  .label { font-size:13px; color:#8fa3b8; }
+  .value { font-size:52px; font-weight:700; margin-top:4px; }
+  .unit { font-size:20px; color:#8fa3b8; margin-left:4px; }
+  .sub { font-size:16px; color:#8fa3b8; margin-top:4px; }
+  label { font-size:14px; color:#8fa3b8; }
+  input { font-size:16px; width:70px; padding:6px; border-radius:8px; border:1px solid #2a3542; background:#0b0f14; color:#e8eef5; }
+  #log { font:12px/1.4 ui-monospace,Menlo,monospace; color:#6f8196; white-space:pre-wrap; max-height:200px; overflow:auto; margin-top:16px; background:#0f141b; padding:8px; border-radius:8px; }
+</style>
+</head>
+<body>
+<h1>Haval H5 · OBD</h1>
+<button id="btn">Подключиться</button>
+<button id="btnAll" class="secondary">Показать все Bluetooth-устройства</button>
+<div id="status">Не подключено</div>
+
+<div class="grid">
+  <div class="card wide">
+    <div class="label">Температура за бортом</div>
+    <div class="value"><span id="temp">--</span><span class="unit">°C</span></div>
+  </div>
+  <div class="card wide">
+    <div class="label">Топливо</div>
+    <div class="value"><span id="liters">--</span><span class="unit">л</span></div>
+    <div class="sub"><span id="pct">--</span> % · бак <input id="tank" type="number" min="10" max="200" step="1" value="75"> л</div>
+  </div>
+</div>
+<div id="log"></div>
+
+<script>
+// <pure>
+function cleanReply(s) {
+  return String(s).toUpperCase().replace(/[^0-9A-Z?>]/g, '');
+}
+function parseTemp(reply) {
+  var m = /4146([0-9A-F]{2})/.exec(cleanReply(reply));
+  return m ? parseInt(m[1], 16) - 40 : null;
+}
+function parseFuelPct(reply) {
+  var m = /412F([0-9A-F]{2})/.exec(cleanReply(reply));
+  return m ? parseInt(m[1], 16) * 100 / 255 : null;
+}
+function litersFromPct(pct, tank) {
+  return pct * tank / 100;
+}
+// </pure>
+
+var SERVICE = 0xFFF0, CHAR_NOTIFY = 0xFFF1, CHAR_WRITE = 0xFFF1, CHAR_WRITE_ALT = 0xFFF2;
+var $ = function (id) { return document.getElementById(id); };
+var device = null, writeChar = null, notifyChar = null, buffer = '', pending = null, running = false;
+var enc = new TextEncoder(), dec = new TextDecoder();
+
+function log(s) {
+  var el = $('log'); el.textContent += s + '\n'; el.scrollTop = el.scrollHeight;
+}
+function setStatus(s) { $('status').textContent = s; }
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+function onData(ev) {
+  buffer += dec.decode(ev.target.value);
+  if (buffer.indexOf('>') !== -1 && pending) {
+    var text = buffer; buffer = '';
+    var p = pending; pending = null; clearTimeout(p.timer);
+    log('<< ' + text.replace(/\r/g, ' ').trim());
+    p.resolve(text);
+  }
+}
+
+function send(cmd, timeoutMs) {
+  return new Promise(function (resolve, reject) {
+    buffer = '';
+    var timer = setTimeout(function () {
+      pending = null; reject(new Error('таймаут: ' + cmd));
+    }, timeoutMs || 5000);
+    pending = { resolve: resolve, timer: timer };
+    log('>> ' + cmd);
+    var data = enc.encode(cmd + '\r');
+    var p = writeChar.writeValueWithoutResponse ? writeChar.writeValueWithoutResponse(data) : writeChar.writeValue(data);
+    p.catch(function (e) { clearTimeout(timer); pending = null; reject(e); });
+  });
+}
+
+async function connect(acceptAll) {
+  var opts = acceptAll
+    ? { acceptAllDevices: true, optionalServices: [SERVICE] }
+    : { filters: [{ services: [SERVICE] }], optionalServices: [SERVICE] };
+  device = await navigator.bluetooth.requestDevice(opts);
+  device.addEventListener('gattserverdisconnected', function () {
+    running = false; setStatus('Соединение потеряно. Нажми «Подключиться».'); $('btn').disabled = false;
+  });
+  setStatus('Подключаюсь к ' + (device.name || 'устройству') + '…');
+  var server = await device.gatt.connect();
+  var service = await server.getPrimaryService(SERVICE);
+  notifyChar = await service.getCharacteristic(CHAR_NOTIFY);
+  try { writeChar = await service.getCharacteristic(CHAR_WRITE); }
+  catch (e) { writeChar = await service.getCharacteristic(CHAR_WRITE_ALT); }
+  await notifyChar.startNotifications();
+  notifyChar.addEventListener('characteristicvaluechanged', onData);
+  setStatus('Инициализация адаптера…');
+  await send('ATZ', 6000);
+  await send('ATE0'); await send('ATL0'); await send('ATH0');
+  await send('ATSP0');
+  setStatus('Подключено: ' + (device.name || ''));
+  poll();
+}
+
+async function poll() {
+  if (running) return;
+  running = true;
+  var fails = 0;
+  while (running && device && device.gatt.connected) {
+    try {
+      var t = parseTemp(await send('0146', 8000));
+      if (t !== null) $('temp').textContent = t;
+      var f = parseFuelPct(await send('012F', 8000));
+      if (f !== null) {
+        $('pct').textContent = f.toFixed(1);
+        var tank = parseFloat($('tank').value) || 75;
+        $('liters').textContent = litersFromPct(f, tank).toFixed(1);
+      }
+      if (t === null && f === null) { setStatus('Нет данных от машины (включено ли зажигание?)'); }
+      else setStatus('Обновлено ' + new Date().toLocaleTimeString());
+      fails = 0;
+    } catch (e) {
+      log('! ' + e.message);
+      if (++fails >= 3) { setStatus('Ошибка связи: ' + e.message); running = false; break; }
+    }
+    await sleep(2500);
+  }
+  running = false;
+}
+
+async function onClick(acceptAll) {
+  if (!navigator.bluetooth) {
+    setStatus('Web Bluetooth недоступен. Открой страницу в браузере Bluefy.'); return;
+  }
+  $('btn').disabled = true;
+  try { await connect(acceptAll); }
+  catch (e) { setStatus('Не удалось: ' + e.message); log('! ' + e.message); $('btn').disabled = false; }
+}
+$('btn').addEventListener('click', function () { onClick(false); });
+$('btnAll').addEventListener('click', function () { onClick(true); });
+
+$('tank').value = localStorage.getItem('tank') || '75';
+$('tank').addEventListener('change', function () { localStorage.setItem('tank', $('tank').value); });
+</script>
+</body>
+</html>
