@@ -37,8 +37,7 @@
   </div>
   <div class="card wide">
     <div class="label">Топливо</div>
-    <div class="value"><span id="liters">--</span><span class="unit">л</span></div>
-    <div class="sub"><span id="pct">--</span> % · бак <input id="tank" type="number" min="10" max="200" step="1" value="75"> л</div>
+    <div class="value"><span id="pct">--</span><span class="unit">%</span></div>
   </div>
 </div>
 <div id="log"></div>
@@ -130,9 +129,7 @@ async function poll() {
       if (t !== null) $('temp').textContent = t;
       var f = parseFuelPct(await send('012F', 8000));
       if (f !== null) {
-        $('pct').textContent = f.toFixed(1);
-        var tank = parseFloat($('tank').value) || 75;
-        $('liters').textContent = litersFromPct(f, tank).toFixed(1);
+        $('pct').textContent = f.toFixed(0);
       }
       if (t === null && f === null) { setStatus('Нет данных от машины (включено ли зажигание?)'); }
       else setStatus('Обновлено ' + new Date().toLocaleTimeString());
@@ -157,8 +154,6 @@ async function onClick(acceptAll) {
 $('btn').addEventListener('click', function () { onClick(false); });
 $('btnAll').addEventListener('click', function () { onClick(true); });
 
-$('tank').value = localStorage.getItem('tank') || '75';
-$('tank').addEventListener('change', function () { localStorage.setItem('tank', $('tank').value); });
 </script>
 </body>
 </html>
