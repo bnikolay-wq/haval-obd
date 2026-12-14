@@ -76,7 +76,7 @@ function freeLiters(pct, tank) {
 }
 // </pure>
 
-var SERVICE = 0xFFF0, CHAR_NOTIFY = 0xFFF1, CHAR_WRITE = 0xFFF1, CHAR_WRITE_ALT = 0xFFF2;
+var SERVICE = '0000fff0-0000-1000-8000-00805f9b34fb', CHAR_NOTIFY = '0000fff1-0000-1000-8000-00805f9b34fb', CHAR_WRITE = '0000fff1-0000-1000-8000-00805f9b34fb', CHAR_WRITE_ALT = '0000fff2-0000-1000-8000-00805f9b34fb';
 var $ = function (id) { return document.getElementById(id); };
 var device = null, writeChar = null, notifyChar = null, buffer = '', pending = null, running = false;
 var enc = new TextEncoder(), dec = new TextDecoder();
@@ -86,6 +86,13 @@ function log(s) {
 }
 function setStatus(s) { $('status').textContent = s; }
 function setLamp(on) { $('lamp').className = on ? 'on' : ''; }
+function errText(e) {
+  if (!e) return 'неизвестная ошибка';
+  if (typeof e === 'string') return e;
+  var t = (e.name ? e.name + ': ' : '') + (e.message || '');
+  if (!t) { try { t = JSON.stringify(e); } catch (x) { t = String(e); } }
+  return t || 'неизвестная ошибка';
+}
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
 function onData(ev) {
@@ -116,19 +123,26 @@ async function connect(acceptAll) {
   var opts = acceptAll
     ? { acceptAllDevices: true, optionalServices: [SERVICE] }
     : { filters: [{ services: [SERVICE] }], optionalServices: [SERVICE] };
+  log('шаг 1: выбор устройства');
   device = await navigator.bluetooth.requestDevice(opts);
+  log('выбрано: ' + (device.name || 'без имени'));
   device.addEventListener('gattserverdisconnected', function () {
     running = false; setLamp(false); setStatus('Соединение потеряно'); $('btn').disabled = false;
   });
   setStatus('Подключаюсь к ' + (device.name || 'устройству') + '…');
+  log('шаг 2: подключение GATT');
   var server = await device.gatt.connect();
+  log('шаг 3: сервис FFF0');
   var service = await server.getPrimaryService(SERVICE);
+  log('шаг 4: характеристики');
   notifyChar = await service.getCharacteristic(CHAR_NOTIFY);
   try { writeChar = await service.getCharacteristic(CHAR_WRITE); }
   catch (e) { writeChar = await service.getCharacteristic(CHAR_WRITE_ALT); }
+  log('шаг 5: подписка на ответы');
   await notifyChar.startNotifications();
   notifyChar.addEventListener('characteristicvaluechanged', onData);
   setStatus('Инициализация адаптера…');
+  log('шаг 6: инициализация');
   await send('ATZ', 6000);
   await send('ATE0'); await send('ATL0'); await send('ATH0');
   await send('ATSP0');
@@ -155,8 +169,8 @@ async function poll() {
       else setStatus('');
       fails = 0;
     } catch (e) {
-      log('! ' + e.message);
-      if (++fails >= 3) { setLamp(false); setStatus('Ошибка связи: ' + e.message); running = false; break; }
+      log('! ' + errText(e));
+      if (++fails >= 3) { setLamp(false); setStatus('Ошибка связи: ' + errText(e)); running = false; break; }
     }
     await sleep(2500);
   }
@@ -169,7 +183,7 @@ async function onClick(acceptAll) {
   }
   $('btn').disabled = true;
   try { await connect(acceptAll); }
-  catch (e) { setLamp(false); setStatus('Не удалось: ' + e.message); log('! ' + e.message); $('btn').disabled = false; }
+  catch (e) { setLamp(false); setStatus('Не удалось: ' + errText(e)); log('! ' + errText(e)); $('btn').disabled = false; }
 }
 $('tank').value = localStorage.getItem('tank') || '80';
 $('tank').addEventListener('change', function () { localStorage.setItem('tank', $('tank').value); });
