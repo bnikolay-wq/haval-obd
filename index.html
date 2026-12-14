@@ -39,8 +39,13 @@
     <div class="label">Топливо</div>
     <div class="value"><span id="pct">--</span><span class="unit">%</span></div>
   </div>
+  <div class="card wide">
+    <div class="label">Влезет ещё (≈)</div>
+    <div class="value"><span id="free">--</span><span class="unit">л</span></div>
+    <div class="sub">объём бака <input id="tank" type="number" min="10" max="200" step="1" value="75"> л</div>
+  </div>
 </div>
-<div id="ver" class="label" style="margin-top:12px">v2 · только проценты</div>
+<div id="ver" class="label" style="margin-top:12px">v3 · проценты и «влезет ещё»</div>
 <div id="log"></div>
 
 <script>
@@ -56,8 +61,8 @@ function parseFuelPct(reply) {
   var m = /412F([0-9A-F]{2})/.exec(cleanReply(reply));
   return m ? parseInt(m[1], 16) * 100 / 255 : null;
 }
-function litersFromPct(pct, tank) {
-  return pct * tank / 100;
+function freeLiters(pct, tank) {
+  return tank * (100 - pct) / 100;
 }
 // </pure>
 
@@ -131,6 +136,8 @@ async function poll() {
       var f = parseFuelPct(await send('012F', 8000));
       if (f !== null) {
         $('pct').textContent = f.toFixed(0);
+        var tank = parseFloat($('tank').value) || 75;
+        $('free').textContent = freeLiters(f, tank).toFixed(1);
       }
       if (t === null && f === null) { setStatus('Нет данных от машины (включено ли зажигание?)'); }
       else setStatus('Обновлено ' + new Date().toLocaleTimeString());
@@ -152,6 +159,8 @@ async function onClick(acceptAll) {
   try { await connect(acceptAll); }
   catch (e) { setStatus('Не удалось: ' + e.message); log('! ' + e.message); $('btn').disabled = false; }
 }
+$('tank').value = localStorage.getItem('tank') || '75';
+$('tank').addEventListener('change', function () { localStorage.setItem('tank', $('tank').value); });
 $('btn').addEventListener('click', function () { onClick(false); });
 $('btnAll').addEventListener('click', function () { onClick(true); });
 
