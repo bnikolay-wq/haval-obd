@@ -3,39 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Haval OBD</title>
+<title>Мой Бегемотик</title>
 <style>
   :root { color-scheme: dark; }
   body { margin:0; font-family:-apple-system,system-ui,sans-serif; background:#0b0f14; color:#e8eef5; padding:16px; }
-  h1 { font-size:18px; font-weight:600; margin:0 0 12px; color:#8fa3b8; }
-  button { font-size:18px; padding:14px 18px; border-radius:12px; border:0; background:#2f6fd0; color:#fff; width:100%; margin-bottom:8px; }
+  .head { display:flex; align-items:center; justify-content:space-between; margin:0 0 16px; }
+  h1 { font-size:20px; font-weight:600; margin:0; color:#8fa3b8; }
+  #lamp { width:16px; height:16px; border-radius:50%; background:#4a5461; }
+  #lamp.on { background:#2ecc71; box-shadow:0 0 10px #2ecc71; }
+  button { font-size:18px; padding:14px 18px; border-radius:0; border:0; background:#2f6fd0; color:#fff; width:100%; margin-bottom:8px; }
   button.secondary { background:#26303c; font-size:15px; padding:10px; }
   button:disabled { opacity:.5; }
-  #status { margin:8px 0 16px; color:#8fa3b8; font-size:14px; min-height:20px; }
+  #status { margin:16px 0 0; color:#8fa3b8; font-size:14px; min-height:20px; }
   .grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
-  .card { background:#151c25; border-radius:16px; padding:16px; }
+  .card { background:#151c25; border-radius:0; padding:16px; }
   .card.wide { grid-column:1 / -1; }
+  .btns { margin-top:24px; }
   .label { font-size:13px; color:#8fa3b8; }
-  .value { font-size:52px; font-weight:700; margin-top:4px; }
+  .value { font-size:44px; font-weight:700; margin-top:4px; }
   .unit { font-size:20px; color:#8fa3b8; margin-left:4px; }
   .sub { font-size:16px; color:#8fa3b8; margin-top:4px; }
   label { font-size:14px; color:#8fa3b8; }
-  input { font-size:16px; width:70px; padding:6px; border-radius:8px; border:1px solid #2a3542; background:#0b0f14; color:#e8eef5; }
-  #log { font:12px/1.4 ui-monospace,Menlo,monospace; color:#6f8196; white-space:pre-wrap; max-height:200px; overflow:auto; margin-top:16px; background:#0f141b; padding:8px; border-radius:8px; }
+  input { font-size:16px; width:70px; padding:6px; border-radius:0; border:1px solid #2a3542; background:#0b0f14; color:#e8eef5; }
+  #log { font:12px/1.4 ui-monospace,Menlo,monospace; color:#6f8196; white-space:pre-wrap; max-height:200px; overflow:auto; margin-top:16px; background:#0f141b; padding:8px; border-radius:0; }
 </style>
 </head>
 <body>
-<h1>Haval H5 · OBD</h1>
-<button id="btn">Подключиться</button>
-<button id="btnAll" class="secondary">Показать все Bluetooth-устройства</button>
-<div id="status">Не подключено</div>
+<div class="head"><h1>Мой Бегемотик</h1><div id="lamp"></div></div>
 
 <div class="grid">
-  <div class="card wide">
-    <div class="label">Температура за бортом</div>
+  <div class="card">
+    <div class="label">На улице</div>
     <div class="value"><span id="temp">--</span><span class="unit">°C</span></div>
   </div>
-  <div class="card wide">
+  <div class="card">
     <div class="label">Топливо</div>
     <div class="value"><span id="pct">--</span><span class="unit">%</span></div>
   </div>
@@ -45,8 +46,13 @@
     <div class="sub">объём бака <input id="tank" type="number" min="10" max="200" step="1" value="80"> л</div>
   </div>
 </div>
-<div id="ver" class="label" style="margin-top:12px">v4 · проценты и «влезет ещё»</div>
+<div id="status">Не подключено</div>
 <div id="log"></div>
+<div id="ver" class="label" style="margin-top:12px">v5</div>
+<div class="btns">
+  <button id="btn">Подключиться</button>
+  <button id="btnAll" class="secondary">Показать все Bluetooth-устройства</button>
+</div>
 
 <script>
 // <pure>
@@ -75,6 +81,7 @@ function log(s) {
   var el = $('log'); el.textContent += s + '\n'; el.scrollTop = el.scrollHeight;
 }
 function setStatus(s) { $('status').textContent = s; }
+function setLamp(on) { $('lamp').className = on ? 'on' : ''; }
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
 function onData(ev) {
@@ -107,7 +114,7 @@ async function connect(acceptAll) {
     : { filters: [{ services: [SERVICE] }], optionalServices: [SERVICE] };
   device = await navigator.bluetooth.requestDevice(opts);
   device.addEventListener('gattserverdisconnected', function () {
-    running = false; setStatus('Соединение потеряно. Нажми «Подключиться».'); $('btn').disabled = false;
+    running = false; setLamp(false); setStatus('Соединение потеряно. Нажми «Подключиться».'); $('btn').disabled = false;
   });
   setStatus('Подключаюсь к ' + (device.name || 'устройству') + '…');
   var server = await device.gatt.connect();
@@ -121,6 +128,7 @@ async function connect(acceptAll) {
   await send('ATZ', 6000);
   await send('ATE0'); await send('ATL0'); await send('ATH0');
   await send('ATSP0');
+  setLamp(true);
   setStatus('Подключено: ' + (device.name || ''));
   poll();
 }
@@ -144,7 +152,7 @@ async function poll() {
       fails = 0;
     } catch (e) {
       log('! ' + e.message);
-      if (++fails >= 3) { setStatus('Ошибка связи: ' + e.message); running = false; break; }
+      if (++fails >= 3) { setLamp(false); setStatus('Ошибка связи: ' + e.message); running = false; break; }
     }
     await sleep(2500);
   }
@@ -157,7 +165,7 @@ async function onClick(acceptAll) {
   }
   $('btn').disabled = true;
   try { await connect(acceptAll); }
-  catch (e) { setStatus('Не удалось: ' + e.message); log('! ' + e.message); $('btn').disabled = false; }
+  catch (e) { setLamp(false); setStatus('Не удалось: ' + e.message); log('! ' + e.message); $('btn').disabled = false; }
 }
 $('tank').value = localStorage.getItem('tank') || '80';
 $('tank').addEventListener('change', function () { localStorage.setItem('tank', $('tank').value); });
