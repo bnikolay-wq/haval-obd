@@ -46,9 +46,8 @@
     <div class="sub">объём бака <input id="tank" type="number" min="10" max="200" step="1" value="80"> л</div>
   </div>
 </div>
-<div id="status">Не подключено</div>
-<div id="log"></div>
-<div id="ver" class="label" style="margin-top:12px">v5</div>
+<div id="status"></div>
+<div id="log" hidden></div>
 <div class="btns">
   <button id="btn">Подключиться</button>
   <button id="btnAll" class="secondary">Показать все Bluetooth-устройства</button>
@@ -81,6 +80,7 @@ function log(s) {
   var el = $('log'); el.textContent += s + '\n'; el.scrollTop = el.scrollHeight;
 }
 function setStatus(s) { $('status').textContent = s; }
+if (/[?&]debug/.test(location.search)) $('log').hidden = false;
 function setLamp(on) { $('lamp').className = on ? 'on' : ''; }
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
@@ -114,7 +114,7 @@ async function connect(acceptAll) {
     : { filters: [{ services: [SERVICE] }], optionalServices: [SERVICE] };
   device = await navigator.bluetooth.requestDevice(opts);
   device.addEventListener('gattserverdisconnected', function () {
-    running = false; setLamp(false); setStatus('Соединение потеряно. Нажми «Подключиться».'); $('btn').disabled = false;
+    running = false; setLamp(false); setStatus('Соединение потеряно'); $('btn').disabled = false;
   });
   setStatus('Подключаюсь к ' + (device.name || 'устройству') + '…');
   var server = await device.gatt.connect();
@@ -129,7 +129,7 @@ async function connect(acceptAll) {
   await send('ATE0'); await send('ATL0'); await send('ATH0');
   await send('ATSP0');
   setLamp(true);
-  setStatus('Подключено: ' + (device.name || ''));
+  setStatus('');
   poll();
 }
 
@@ -148,7 +148,7 @@ async function poll() {
         $('free').textContent = freeLiters(f, tank).toFixed(1);
       }
       if (t === null && f === null) { setStatus('Нет данных от машины (включено ли зажигание?)'); }
-      else setStatus('Обновлено ' + new Date().toLocaleTimeString());
+      else setStatus('');
       fails = 0;
     } catch (e) {
       log('! ' + e.message);
